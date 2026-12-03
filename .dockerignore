@@ -1,0 +1,6 @@
+**
+!Dockerfile
+!packages.txt
+!go-mod-overrides
+!scripts/
+!scripts/go-assert-fips.sh

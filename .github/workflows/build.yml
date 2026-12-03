@@ -1,0 +1,34 @@
+name: Build and scan
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [cilium, clustermesh-apiserver, hubble-relay, operator-aws, operator-azure, operator-generic]
+        arch: [amd64, arm64]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    env:
+      IMAGE: ${{ matrix.image }}
+      TARGET_PLATFORMS: linux/${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+      - name: Build
+        run: |
+          TAG="$(cat TAG)-build$(date -u +%Y%m%d)"
+          export TAG
+          echo "TAG=$TAG" >> $GITHUB_ENV
+          make "image-build-$IMAGE"
+      - name: Smoke test and scan
+        run: |
+          bash scripts/smoke-image "$IMAGE" "rancher/hardened-cilium-$IMAGE:$TAG" "$TARGET_PLATFORMS"
+          make "image-scan-$IMAGE"

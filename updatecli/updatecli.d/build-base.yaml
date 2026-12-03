@@ -1,0 +1,63 @@
+name: Update hardened Go build base
+sources:
+  current_minor:
+    kind: dockerfile
+    spec:
+      file: Dockerfile
+      instruction:
+        keyword: ARG
+        matcher: GO_IMAGE
+    transformers:
+      - findsubmatch:
+          pattern: '^rancher/hardened-build-base:v([0-9]+\.[0-9]+)'
+          captureindex: 1
+  version:
+    kind: githubrelease
+    dependson: [current_minor]
+    spec:
+      owner: rancher
+      repository: image-build-base
+      token: '{{ requiredEnv .github.token }}'
+      typefilter:
+        release: true
+        draft: false
+        prerelease: false
+      versionfilter:
+        kind: regex/semver
+        replaceall:
+          pattern: 'b(\d+)$'
+          replacement: '-b.$1'
+        regex: '(v{{ source "current_minor" }}\.\d+.*)'
+        pattern: '~{{ source "current_minor" }}.0-0'
+targets:
+  dockerfile:
+    kind: dockerfile
+    scmid: default
+    sourceid: version
+    transformers:
+      - addprefix: 'rancher/hardened-build-base:'
+    spec:
+      file: Dockerfile
+      instruction:
+        keyword: ARG
+        matcher: GO_IMAGE
+scms:
+  default:
+    kind: github
+    spec:
+      token: '{{ requiredEnv .github.token }}'
+      username: '{{ requiredEnv .github.username }}'
+      user: '{{ .github.user }}'
+      email: '{{ .github.email }}'
+      owner: '{{ requiredEnv "GITHUB_REPOSITORY_OWNER" }}'
+      repository: '{{ requiredEnv "UPDATECLI_GITHUB_REPO" }}'
+      branch: main
+actions:
+  default:
+    title: 'Update hardened build base to {{ source "version" }}'
+    kind: github/pullrequest
+    scmid: default
+    spec:
+      merge:
+        strategy: manual
+      mergemethod: squash

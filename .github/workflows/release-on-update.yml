@@ -1,0 +1,79 @@
+name: Release on version update
+on:
+  push:
+    branches: [main]
+    paths: [TAG, Dockerfile, packages.txt]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    if: github.repository_owner == 'rancher' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          fetch-depth: 0
+      - name: Validate update and calculate release tag
+        id: validate
+        env:
+          BEFORE: ${{ github.event.before }}
+          EVENT: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ $EVENT == push ]]; then
+            if [[ -z $BEFORE || $BEFORE == 0000000000000000000000000000000000000000 ]]; then
+              echo "No previous commit; skipping automatic release"
+              exit 0
+            fi
+            files=$(git diff --name-only "$BEFORE" "$GITHUB_SHA")
+            if grep -Evq '^(TAG|Dockerfile|packages\.txt)$' <<< "$files"; then
+              echo "Changes outside TAG, Dockerfile and packages.txt; skipping automatic release"
+              exit 0
+            fi
+            changes=$(git diff --unified=0 "$BEFORE" "$GITHUB_SHA" -- Dockerfile | grep -E '^[+-]' | grep -Ev '^(\+\+\+|---)' || true)
+            if [[ -n $changes ]] && grep -Evq '^[+-]ARG (GO_IMAGE|BCI_BUILD_IMAGE|BCI_NANO_IMAGE|ENVOY_IMAGE|CNI_IMAGE|ETCD_IMAGE|GOPS_TAG|K3S_ROOT_VERSION)=' <<< "$changes"; then
+              echo "Dockerfile changes outside tracked arguments; skipping automatic release"
+              exit 0
+            fi
+            changes=$(git diff --unified=0 "$BEFORE" "$GITHUB_SHA" -- packages.txt | grep -E '^[+-]' | grep -Ev '^(\+\+\+|---)' || true)
+            if [[ -n $changes ]] && grep -Evq '^[+-](clang|llvm)[0-9]+$' <<< "$changes"; then
+              echo "Package changes outside tracked LLVM versions; skipping automatic release"
+              exit 0
+            fi
+          fi
+          tag="$(cat TAG)-build$(date -u +%Y%m%d)"
+          if [[ ! $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+-build[0-9]{8}$ ]]; then
+            echo "Invalid release tag: $tag" >&2
+            exit 1
+          fi
+          releases=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')
+          if grep -Fxq "$tag" <<< "$releases"; then
+            echo "$tag already exists; skipping automatic release"
+            exit 0
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - uses: rancher-eio/read-vault-secrets@dfae8acd43a9e170fca5f90168da22f814fe4e9a
+        if: steps.validate.outputs.tag != ''
+        with:
+          secrets: |
+            secret/data/github/repo/${{ github.repository }}/github/rancher-release-team-auto-tagger/app-credentials appId | APP_ID ;
+            secret/data/github/repo/${{ github.repository }}/github/rancher-release-team-auto-tagger/app-credentials privateKey | PRIVATE_KEY
+      - id: token
+        if: steps.validate.outputs.tag != ''
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ env.APP_ID }}
+          private-key: ${{ env.PRIVATE_KEY }}
+      - name: Create release
+        if: steps.validate.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          RELEASE_TAG: ${{ steps.validate.outputs.tag }}
+        run: gh release create "$RELEASE_TAG" --target "$GITHUB_SHA" --title "$RELEASE_TAG" --generate-notes

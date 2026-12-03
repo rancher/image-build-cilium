@@ -1,0 +1,232 @@
+name: Release to Prime
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-prime
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ github.event.release.tag_name }}
+
+jobs:
+  build-amd64-digest:
+    if: github.repository_owner == 'rancher' && !github.event.release.prerelease
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [cilium, clustermesh-apiserver, hubble-relay, operator-aws, operator-azure, operator-generic]
+    runs-on: ${{ format('runs-on,runner=4cpu-linux-x64,run-id={0}', github.run_id) }}
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ github.repository_owner }}/hardened-cilium-${{ matrix.image }}
+      
+      - uses: rancher-eio/read-vault-secrets@dfae8acd43a9e170fca5f90168da22f814fe4e9a
+        with:
+          secrets: |
+            secret/data/github/repo/${{ github.repository }}/rancher-prime-registry/credentials registry | PRIME_REGISTRY ;
+            secret/data/github/repo/${{ github.repository }}/rancher-prime-registry/credentials username | PRIME_REGISTRY_USERNAME ;
+            secret/data/github/repo/${{ github.repository }}/rancher-prime-registry/credentials password | PRIME_REGISTRY_PASSWORD ;
+            secret/data/github/repo/${{ github.repository }}/rancher-prime-stg-registry/credentials registry | STAGING_REGISTRY ;
+            secret/data/github/repo/${{ github.repository }}/rancher-prime-stg-registry/credentials username | STAGING_REGISTRY_USERNAME ;
+            secret/data/github/repo/${{ github.repository }}/rancher-prime-stg-registry/credentials password | STAGING_REGISTRY_PASSWORD
+      
+      - name: Build and push staging digest
+        uses: rancher/ecm-distro-tools/actions/publish-image@aa63973420722265b20b4b2dd71c8a737d7494e1 # v0.78.1
+        env:
+          BUILDDIR: build/staging
+          META_LABELS: ${{ steps.meta.outputs.labels }}
+        with:
+          image: hardened-cilium-${{ matrix.image }}
+          make-target: push-image-${{ matrix.image }}
+          tag: ${{ env.TAG }}
+          platforms: linux/amd64
+          push-to-public: false
+          prime-repo: rancher
+          prime-registry: ${{ env.STAGING_REGISTRY }}
+          prime-username: ${{ env.STAGING_REGISTRY_USERNAME }}
+          prime-password: ${{ env.STAGING_REGISTRY_PASSWORD }}
+      
+      - name: Build and push Prime digest
+        uses: rancher/ecm-distro-tools/actions/publish-image@aa63973420722265b20b4b2dd71c8a737d7494e1 # v0.78.1
+        env:
+          BUILDDIR: build/prime
+          META_LABELS: ${{ steps.meta.outputs.labels }}
+        with:
+          image: hardened-cilium-${{ matrix.image }}
+          make-target: push-image-${{ matrix.image }}
+          skip-buildx-setup: true
+          tag: ${{ env.TAG }}
+          platforms: linux/amd64
+          push-to-public: false
+          prime-repo: rancher
+          prime-registry: ${{ env.PRIME_REGISTRY }}
+          prime-username: ${{ env.PRIME_REGISTRY_USERNAME }}
+          prime-password: ${{ env.PRIME_REGISTRY_PASSWORD }}
+      
+      - name: Smoke test Prime image
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          digest=$(jq -er '."containerimage.digest"' "build/prime/$IMAGE-linux-amd64.json")
+          ref="$PRIME_REGISTRY/rancher/hardened-cilium-$IMAGE@$digest"
+          docker pull --platform linux/amd64 "$ref"
+          bash scripts/smoke-image "$IMAGE" "$ref" linux/amd64
+      
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: metadata-${{ matrix.image }}-amd64
+          path: |
+            build/staging/*.json
+            build/prime/*.json
+          if-no-files-found: error
+
+  build-arm64-digest:
+    if: github.repository_owner == 'rancher' && !github.event.release.prerelease
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [cilium, clustermesh-apiserver, hubble-relay, operator-aws, operator-azure, operator-generic]
+    runs-on: ${{ format('runs-on,runner=4cpu-linux-arm64,run-id={0}', github.run_id) }}
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ github.repository_owner }}/hardened-cilium-${{ matrix.image }}
+      
+      - uses: rancher-eio/read-vault-secrets@dfae8acd43a9e170fca5f90168da22f814fe4e9a
+        with:
+          secrets: |
+            secret/data/github/repo/${{ github.repository }}/rancher-prime-registry/credentials registry | PRIME_REGISTRY ;
+            secret/data/github/repo/${{ github.repository }}/rancher-prime-registry/credentials username | PRIME_REGISTRY_USERNAME ;
+            secret/data/github/repo/${{ github.repository }}/rancher-prime-registry/credentials password | PRIME_REGISTRY_PASSWORD ;
+            secret/data/github/repo/${{ github.repository }}/rancher-prime-stg-registry/credentials registry | STAGING_REGISTRY ;
+            secret/data/github/repo/${{ github.repository }}/rancher-prime-stg-registry/credentials username | STAGING_REGISTRY_USERNAME ;
+            secret/data/github/repo/${{ github.repository }}/rancher-prime-stg-registry/credentials password | STAGING_REGISTRY_PASSWORD
+      
+      - name: Build and push staging digest
+        uses: rancher/ecm-distro-tools/actions/publish-image@aa63973420722265b20b4b2dd71c8a737d7494e1 # v0.78.1
+        env:
+          BUILDDIR: build/staging
+          META_LABELS: ${{ steps.meta.outputs.labels }}
+        with:
+          image: hardened-cilium-${{ matrix.image }}
+          make-target: push-image-${{ matrix.image }}
+          tag: ${{ env.TAG }}
+          platforms: linux/arm64
+          push-to-public: false
+          prime-repo: rancher
+          prime-registry: ${{ env.STAGING_REGISTRY }}
+          prime-username: ${{ env.STAGING_REGISTRY_USERNAME }}
+          prime-password: ${{ env.STAGING_REGISTRY_PASSWORD }}
+      
+      - name: Build and push Prime digest
+        uses: rancher/ecm-distro-tools/actions/publish-image@aa63973420722265b20b4b2dd71c8a737d7494e1 # v0.78.1
+        env:
+          BUILDDIR: build/prime
+          META_LABELS: ${{ steps.meta.outputs.labels }}
+        with:
+          image: hardened-cilium-${{ matrix.image }}
+          make-target: push-image-${{ matrix.image }}
+          skip-buildx-setup: true
+          tag: ${{ env.TAG }}
+          platforms: linux/arm64
+          push-to-public: false
+          prime-repo: rancher
+          prime-registry: ${{ env.PRIME_REGISTRY }}
+          prime-username: ${{ env.PRIME_REGISTRY_USERNAME }}
+          prime-password: ${{ env.PRIME_REGISTRY_PASSWORD }}
+      
+      - name: Smoke test Prime image
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          digest=$(jq -er '."containerimage.digest"' "build/prime/$IMAGE-linux-arm64.json")
+          ref="$PRIME_REGISTRY/rancher/hardened-cilium-$IMAGE@$digest"
+          docker pull --platform linux/arm64 "$ref"
+          bash scripts/smoke-image "$IMAGE" "$ref" linux/arm64
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: metadata-${{ matrix.image }}-arm64
+          path: |
+            build/staging/*.json
+            build/prime/*.json
+          if-no-files-found: error
+
+  merge-manifests:
+    needs: [build-amd64-digest, build-arm64-digest]
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [cilium, clustermesh-apiserver, hubble-relay, operator-aws, operator-azure, operator-generic]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: metadata-${{ matrix.image }}-*
+          path: build
+          merge-multiple: true
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ github.repository_owner }}/hardened-cilium-${{ matrix.image }}
+      - uses: rancher-eio/read-vault-secrets@dfae8acd43a9e170fca5f90168da22f814fe4e9a
+        with:
+          secrets: |
+            secret/data/github/repo/${{ github.repository }}/rancher-prime-registry/credentials registry | PRIME_REGISTRY ;
+            secret/data/github/repo/${{ github.repository }}/rancher-prime-registry/credentials username | PRIME_REGISTRY_USERNAME ;
+            secret/data/github/repo/${{ github.repository }}/rancher-prime-registry/credentials password | PRIME_REGISTRY_PASSWORD ;
+            secret/data/github/repo/${{ github.repository }}/rancher-prime-stg-registry/credentials registry | STAGING_REGISTRY ;
+            secret/data/github/repo/${{ github.repository }}/rancher-prime-stg-registry/credentials username | STAGING_REGISTRY_USERNAME ;
+            secret/data/github/repo/${{ github.repository }}/rancher-prime-stg-registry/credentials password | STAGING_REGISTRY_PASSWORD
+      
+      - name: Publish staging manifest
+        uses: rancher/ecm-distro-tools/actions/publish-image@aa63973420722265b20b4b2dd71c8a737d7494e1 # v0.78.1
+        env:
+          BUILDDIR: build/staging
+          MULTI_ARCH: "amd64 arm64"
+          DOCKER_METADATA_OUTPUT_JSON: ${{ steps.meta.outputs.json }}
+        with:
+          image: hardened-cilium-${{ matrix.image }}
+          make-target: manifest-push-${{ matrix.image }}
+          tag: ${{ env.TAG }}
+          push-to-public: false
+          prime-repo: rancher
+          prime-registry: ${{ env.STAGING_REGISTRY }}
+          prime-username: ${{ env.STAGING_REGISTRY_USERNAME }}
+          prime-password: ${{ env.STAGING_REGISTRY_PASSWORD }}
+      
+      - name: Publish Prime manifest
+        uses: rancher/ecm-distro-tools/actions/publish-image@aa63973420722265b20b4b2dd71c8a737d7494e1 # v0.78.1
+        env:
+          BUILDDIR: build/prime
+          MULTI_ARCH: "amd64 arm64"
+          DOCKER_METADATA_OUTPUT_JSON: ${{ steps.meta.outputs.json }}
+        with:
+          image: hardened-cilium-${{ matrix.image }}
+          make-target: manifest-push-${{ matrix.image }}
+          skip-buildx-setup: true
+          tag: ${{ env.TAG }}
+          push-to-public: false
+          prime-repo: rancher
+          prime-registry: ${{ env.PRIME_REGISTRY }}
+          prime-username: ${{ env.PRIME_REGISTRY_USERNAME }}
+          prime-password: ${{ env.PRIME_REGISTRY_PASSWORD }}
