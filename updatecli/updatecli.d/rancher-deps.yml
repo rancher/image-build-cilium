@@ -1,0 +1,164 @@
+name: Update hardened etcd
+sources:
+  current_minor:
+    kind: dockerfile
+    spec:
+      file: Dockerfile
+      instruction:
+        keyword: ARG
+        matcher: ETCD_IMAGE
+    transformers:
+      - findsubmatch:
+          pattern: '^rancher/hardened-etcd:v([0-9]+\.[0-9]+)'
+          captureindex: 1
+  version:
+    kind: githubrelease
+    dependson: [current_minor]
+    spec:
+      owner: rancher
+      repository: image-build-etcd
+      token: '{{ requiredEnv .github.token }}'
+      typefilter:
+        release: true
+        draft: false
+        prerelease: false
+      versionfilter:
+        kind: regex
+        pattern: '^v{{ source "current_minor" }}\.[0-9]+-k3s[0-9]+-build[0-9]{8}$'
+targets:
+  dockerfile:
+    kind: dockerfile
+    scmid: default
+    sourceid: version
+    transformers:
+      - addprefix: 'rancher/hardened-etcd:'
+    spec:
+      file: Dockerfile
+      instruction:
+        keyword: ARG
+        matcher: ETCD_IMAGE
+scms:
+  default:
+    kind: github
+    spec:
+      token: '{{ requiredEnv .github.token }}'
+      username: '{{ requiredEnv .github.username }}'
+      user: '{{ .github.user }}'
+      email: '{{ .github.email }}'
+      owner: '{{ requiredEnv "GITHUB_REPOSITORY_OWNER" }}'
+      repository: '{{ requiredEnv "UPDATECLI_GITHUB_REPO" }}'
+      branch: main
+actions:
+  default:
+    title: 'Update hardened etcd to {{ source "version" }}'
+    kind: github/pullrequest
+    scmid: default
+    spec:
+      merge:
+        strategy: manual
+      mergemethod: squash
+---
+name: Update hardened CNI plugins
+sources:
+  current_minor:
+    kind: dockerfile
+    spec:
+      file: Dockerfile
+      instruction:
+        keyword: ARG
+        matcher: CNI_IMAGE
+    transformers:
+      - findsubmatch:
+          pattern: '^rancher/hardened-cni-plugins:v([0-9]+\.[0-9]+)'
+          captureindex: 1
+  version:
+    kind: githubrelease
+    dependson: [current_minor]
+    spec:
+      owner: rancher
+      repository: image-build-cni-plugins
+      token: '{{ requiredEnv .github.token }}'
+      typefilter:
+        release: true
+        draft: false
+        prerelease: false
+      versionfilter:
+        kind: regex
+        pattern: '^v{{ source "current_minor" }}\.[0-9]+-build[0-9]{8}$'
+targets:
+  dockerfile:
+    kind: dockerfile
+    scmid: default
+    sourceid: version
+    transformers:
+      - addprefix: 'rancher/hardened-cni-plugins:'
+    spec:
+      file: Dockerfile
+      instruction:
+        keyword: ARG
+        matcher: CNI_IMAGE
+scms:
+  default:
+    kind: github
+    spec:
+      token: '{{ requiredEnv .github.token }}'
+      username: '{{ requiredEnv .github.username }}'
+      user: '{{ .github.user }}'
+      email: '{{ .github.email }}'
+      owner: '{{ requiredEnv "GITHUB_REPOSITORY_OWNER" }}'
+      repository: '{{ requiredEnv "UPDATECLI_GITHUB_REPO" }}'
+      branch: main
+actions:
+  default:
+    title: 'Update hardened CNI plugins to {{ source "version" }}'
+    kind: github/pullrequest
+    scmid: default
+    spec:
+      merge:
+        strategy: manual
+      mergemethod: squash
+---
+name: Update k3s-root
+sources:
+  version:
+    kind: githubrelease
+    spec:
+      owner: k3s-io
+      repository: k3s-root
+      token: '{{ requiredEnv .github.token }}'
+      typefilter:
+        release: true
+        draft: false
+        prerelease: false
+      versionfilter:
+        kind: semver
+targets:
+  dockerfile:
+    kind: dockerfile
+    scmid: default
+    sourceid: version
+    spec:
+      file: Dockerfile
+      instruction:
+        keyword: ARG
+        matcher: K3S_ROOT_VERSION
+scms:
+  default:
+    kind: github
+    spec:
+      token: '{{ requiredEnv .github.token }}'
+      username: '{{ requiredEnv .github.username }}'
+      user: '{{ .github.user }}'
+      email: '{{ .github.email }}'
+      owner: '{{ requiredEnv "GITHUB_REPOSITORY_OWNER" }}'
+      repository: '{{ requiredEnv "UPDATECLI_GITHUB_REPO" }}'
+      branch: main
+actions:
+  default:
+    title: 'Update k3s-root to {{ source "version" }}'
+    kind: github/pullrequest
+    scmid: default
+    spec:
+      merge:
+        strategy: manual
+      mergemethod: squash

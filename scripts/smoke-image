@@ -1,0 +1,56 @@
+#!/bin/bash
+set -euo pipefail
+
+component=$1
+image=$2
+platform=$3
+run() { docker run --rm --platform "$platform" "$@"; }
+test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image")" = "$platform"
+case "$component" in
+    cilium)
+        run --entrypoint /usr/bin/cilium-agent "$image" --version
+        run --entrypoint /bin/bash "$image" -ec '
+            test -x /init-container.sh
+            test -x /install-plugin.sh
+            test -x /cni-uninstall.sh
+            test -x /opt/cni/bin/cilium-cni
+            test -x /cni/loopback
+            test -x /usr/bin/cilium-envoy-starter
+            xtables-legacy-multi iptables --version
+            xtables-nft-multi iptables --version
+            iptables --version
+            ip6tables --version
+            clang --version
+            printf "int x(void) { return 1; }\n" | clang -target bpf -O2 -x c - -c -o /tmp/verify-bpf.o
+            llc --version
+            bpftool version
+        '
+        ;;
+    clustermesh-apiserver)
+        run "$image" --help
+        run --entrypoint /usr/bin/etcd "$image" --version
+        run --tmpfs /var/run/etcd:rw,mode=0777 "$image" etcdinit \
+            --cluster-name=compatibility --etcd-initial-cluster-token=compatibility --timeout=90s
+        ;;
+    hubble-relay)
+        run "$image" --help
+        container=$(docker run -d --platform "$platform" --network none "$image" serve \
+            --disable-client-tls --disable-server-tls)
+        trap 'docker rm -f "$container" >/dev/null' EXIT
+        ready=false
+        for attempt in {1..10}; do
+            if docker exec "$container" /usr/bin/gops 1 >/dev/null 2>&1; then
+                ready=true
+                break
+            fi
+            sleep 1
+        done
+        if [[ $ready != true ]]; then
+            docker logs "$container" >&2
+            echo "Hubble Relay gops agent did not start" >&2
+            exit 1
+        fi
+        ;;
+    operator-*) run --entrypoint "/usr/bin/cilium-$component" "$image" --version ;;
+    *) echo "Unknown image: $component" >&2; exit 1 ;;
+esac

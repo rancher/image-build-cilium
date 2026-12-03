@@ -1,0 +1,2 @@
+# CVE-2026-39824
+-replace golang.org/x/sys=golang.org/x/sys@v0.50.0

@@ -1,0 +1,98 @@
+name: Update Cilium patch release
+sources:
+  minor:
+    kind: file
+    spec:
+      file: TAG
+      matchpattern: 'v[0-9]+\.[0-9]+'
+    transformers:
+      - trimprefix: v
+  version:
+    kind: githubrelease
+    dependson: [minor]
+    spec:
+      owner: cilium
+      repository: cilium
+      token: '{{ requiredEnv .github.token }}'
+      typefilter:
+        release: true
+        draft: false
+        prerelease: false
+      versionfilter:
+        kind: regex/semver
+        regex: '(v{{ source "minor" }}\.[0-9]+)'
+        pattern: '~{{ source "minor" }}.0'
+  llvm:
+    kind: file
+    dependson: [version]
+    spec:
+      file: 'https://raw.githubusercontent.com/cilium/cilium/{{ source "version" }}/images/builder/Dockerfile'
+      matchpattern: 'ARG CILIUM_LLVM_IMAGE=[^@[:space:]]+'
+    transformers:
+      - findsubmatch:
+          pattern: '^ARG CILIUM_LLVM_IMAGE=[^[:space:]]+:([0-9]+)\.'
+          captureindex: 1
+  envoy:
+    kind: file
+    dependson: [version]
+    spec:
+      file: 'https://raw.githubusercontent.com/cilium/cilium/{{ source "version" }}/images/cilium/Dockerfile'
+      matchpattern: 'ARG CILIUM_ENVOY_IMAGE=[^@[:space:]]+'
+    transformers:
+      - trimprefix: 'ARG CILIUM_ENVOY_IMAGE='
+targets:
+  tag:
+    kind: file
+    scmid: default
+    sourceid: version
+    spec:
+      file: TAG
+      matchpattern: '(?m)^v[0-9]+\.[0-9]+\.[0-9]+$'
+  clang:
+    kind: file
+    scmid: default
+    sourceid: llvm
+    transformers:
+      - addprefix: clang
+    spec:
+      file: packages.txt
+      matchpattern: '(?m)^clang[0-9]+$'
+  llvm:
+    kind: file
+    scmid: default
+    sourceid: llvm
+    dependson: [target#clang]
+    transformers:
+      - addprefix: llvm
+    spec:
+      file: packages.txt
+      matchpattern: '(?m)^llvm[0-9]+$'
+  envoy:
+    kind: dockerfile
+    scmid: default
+    sourceid: envoy
+    spec:
+      file: Dockerfile
+      instruction:
+        keyword: ARG
+        matcher: ENVOY_IMAGE
+scms:
+  default:
+    kind: github
+    spec:
+      token: '{{ requiredEnv .github.token }}'
+      username: '{{ requiredEnv .github.username }}'
+      user: '{{ .github.user }}'
+      email: '{{ .github.email }}'
+      owner: '{{ requiredEnv "GITHUB_REPOSITORY_OWNER" }}'
+      repository: '{{ requiredEnv "UPDATECLI_GITHUB_REPO" }}'
+      branch: main
+actions:
+  default:
+    title: 'Update Cilium to {{ source "version" }}'
+    kind: github/pullrequest
+    scmid: default
+    spec:
+      merge:
+        strategy: manual
+      mergemethod: squash

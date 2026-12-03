@@ -1,0 +1,5 @@
+github:
+  user: "renovate-rancher[bot]"
+  email: "119870437+renovate-rancher[bot]@users.noreply.github.com"
+  username: UPDATECLI_GITHUB_ACTOR
+  token: UPDATECLI_GITHUB_TOKEN

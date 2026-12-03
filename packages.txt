@@ -1,0 +1,21 @@
+# RPM packages required by the Cilium agent image
+bash
+bash-completion
+bpftool
+ca-certificates
+ca-certificates-mozilla
+clang19
+coreutils
+findutils
+grep
+iproute2
+ipset
+iptables
+jq
+kmod
+libatomic1
+libgcc_s1
+libstdc++6
+llvm19
+sed
+util-linux

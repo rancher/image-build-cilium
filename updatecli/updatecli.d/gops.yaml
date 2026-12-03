@@ -1,0 +1,44 @@
+name: Update gops
+sources:
+  version:
+    kind: githubrelease
+    spec:
+      owner: google
+      repository: gops
+      token: '{{ requiredEnv .github.token }}'
+      typefilter:
+        release: true
+        draft: false
+        prerelease: false
+      versionfilter:
+        kind: semver
+targets:
+  dockerfile:
+    kind: dockerfile
+    scmid: default
+    sourceid: version
+    spec:
+      file: Dockerfile
+      instruction:
+        keyword: ARG
+        matcher: GOPS_TAG
+scms:
+  default:
+    kind: github
+    spec:
+      token: '{{ requiredEnv .github.token }}'
+      username: '{{ requiredEnv .github.username }}'
+      user: '{{ .github.user }}'
+      email: '{{ .github.email }}'
+      owner: '{{ requiredEnv "GITHUB_REPOSITORY_OWNER" }}'
+      repository: '{{ requiredEnv "UPDATECLI_GITHUB_REPO" }}'
+      branch: main
+actions:
+  default:
+    title: 'Update gops to {{ source "version" }}'
+    kind: github/pullrequest
+    scmid: default
+    spec:
+      merge:
+        strategy: manual
+      mergemethod: squash
